@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 
 from dotenv import load_dotenv
-from openai import OpenAI
+from openai import APIStatusError, OpenAI
 
 from src.enums.level_and_comp_status import CompletionStatus
 from src.helper.helper_functions import load_prompt
@@ -32,7 +32,9 @@ class InterviewService:
         """Create an OpenAI-compatible client configured for the Groq API."""
         api_key = os.getenv("GROQ_API_KEY")
         if not api_key:
+            interview_logger.error_log("Groq API key is not configured")
             raise RuntimeError("GROQ_API_KEY is required for AI interviews")
+        interview_logger.info_log("Groq API key is configured; value omitted")
         return OpenAI(
             api_key=api_key,
             base_url=os.getenv("GROQ_URL", "https://api.groq.com/openai/v1"),
@@ -40,15 +42,35 @@ class InterviewService:
 
     def _ask_ai(self, instructions: str, history: list[dict]) -> dict:
         """Ask the configured model for a JSON response using conversation history."""
-        response = self._client().chat.completions.create(
-            model=os.getenv("GROQ_MODEL", "openai/gpt-oss-20b"),
-            temperature=0.7,
-            max_tokens=2048,
-            messages=[{"role": "system", "content": instructions}, *history],
-            response_format={"type": "json_object"},
+        model = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
+        interview_logger.info_log(
+            f"Sending AI request (model={model}, turns={len(history)})"
         )
-        content = response.choices[0].message.content or "{}"
-        return json.loads(content)
+        try:
+            response = self._client().chat.completions.create(
+                model=model,
+                temperature=0.7,
+                max_tokens=2048,
+                messages=[{"role": "system", "content": instructions}, *history],
+                response_format={"type": "json_object"},
+            )
+            content = response.choices[0].message.content or "{}"
+            result = json.loads(content)
+            interview_logger.info_log("AI request succeeded and returned valid JSON")
+            return result
+        except APIStatusError as e:
+            interview_logger.error_log(
+                f"AI provider returned HTTP {e.status_code} ({type(e).__name__}); response body omitted"
+            )
+            raise
+        except json.JSONDecodeError:
+            interview_logger.error_log("AI provider response was not valid JSON")
+            raise
+        except Exception as e:
+            interview_logger.error_log(
+                f"AI request failed ({type(e).__name__}); details omitted to avoid logging sensitive data"
+            )
+            raise
 
     def _load_scenario(self, scenario_id: str) -> dict:
         """Load scenario goals and learner level from PostgreSQL for AI context."""
@@ -110,24 +132,32 @@ class InterviewService:
             "is_complete": complete,
         }
 
-    def start_interview(self, scenario_id: str, candidate_id: str) -> InterviewResponses:
+    def start_interview(
+        self, scenario_id: str, candidate_id: str
+    ) -> InterviewResponses:
         """Create the interview record and ask the AI to generate its opening question."""
+        interview_logger.info_log("Loading scenario for interview startup")
         scenario = self._load_scenario(scenario_id)
+        interview_logger.info_log("Scenario loaded; building opening-question prompt")
         instructions = self._scenario_prompt(scenario)
         opening = self._ask_ai(
             instructions
-            + '\nFor this opening turn, output only a natural question spoken by the manager '
-            + 'to the worker. Invite the worker to begin; do not make the worker request '
+            + "\nFor this opening turn, output only a natural question spoken by the manager "
+            + "to the worker. Invite the worker to begin; do not make the worker request "
             + 'or answer for them. Return JSON with one string field named "question".',
             [],
         )
         question = opening.get("question")
         if not isinstance(question, str) or not question.strip():
+            interview_logger.error_log(
+                "AI response did not contain a usable opening question"
+            )
             raise RuntimeError("AI did not return an opening question")
 
         interview_id = str(uuid.uuid4())
         now = datetime.now()
         db = PostgresManager.get_instance()
+        interview_logger.info_log("Adding interview completion status")
         with db.session_scope() as session:
             session.add(
                 VoiceInterview(
@@ -140,6 +170,7 @@ class InterviewService:
                 )
             )
 
+        interview_logger.info_log("Interview record saved and session initialized")
         self._active_sessions[interview_id] = {
             "instructions": instructions,
             "history": [{"role": "assistant", "content": question.strip()}],
@@ -158,14 +189,18 @@ class InterviewService:
         if not state:
             raise ValueError(f"No active session for interview id: {interview_id}")
         if turn_number != state["turn_number"]:
-            raise ValueError(f"Expected turn {state['turn_number']}, received {turn_number}")
+            raise ValueError(
+                f"Expected turn {state['turn_number']}, received {turn_number}"
+            )
         if not transcript.strip():
-            raise ValueError("No speech was recognized. Please record your answer again.")
+            raise ValueError(
+                "No speech was recognized. Please record your answer again."
+            )
 
         history = state["history"] + [{"role": "user", "content": transcript}]
         result = self._ask_ai(
             state["instructions"]
-            + '\nRespond to the learner naturally in Japanese. Return JSON with fields: '
+            + "\nRespond to the learner naturally in Japanese. Return JSON with fields: "
             + '"feedback" (brief supportive feedback in simple English), '
             + '"next_question" (one Japanese question; null only when complete), '
             + '"is_complete" (boolean). If complete, give a short natural closing in feedback.',
@@ -245,14 +280,26 @@ class InterviewService:
             transcript=transcript_text,
         )
         try:
-            content = self._client().chat.completions.create(
-                model=os.getenv("GROQ_MODEL", "openai/gpt-oss-20b"),
-                max_tokens=512,
-                response_format={"type": "json_object"},
-                messages=[{"role": "user", "content": prompt}],
-            ).choices[0].message.content or "{}"
+            content = (
+                self._client()
+                .chat.completions.create(
+                    model=os.getenv("GROQ_MODEL", "openai/gpt-oss-20b"),
+                    max_tokens=512,
+                    response_format={"type": "json_object"},
+                    messages=[{"role": "user", "content": prompt}],
+                )
+                .choices[0]
+                .message.content
+                or "{}"
+            )
             scores = json.loads(content)
-            for key in ("grammar_score", "politeness_score", "fluency_score", "cultural_score", "overall_score"):
+            for key in (
+                "grammar_score",
+                "politeness_score",
+                "fluency_score",
+                "cultural_score",
+                "overall_score",
+            ):
                 scores.setdefault(key, 0.0)
             scores.setdefault("manager_feedback", "")
             return scores

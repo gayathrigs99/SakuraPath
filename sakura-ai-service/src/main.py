@@ -37,6 +37,7 @@ app.include_router(audio_router)
 app.include_router(interview_router)
 app.include_router(report_router)
 
+
 @app.get("/health")
 def check_health():
     """Return a simple liveness response to confirm the API process is running."""
@@ -47,6 +48,7 @@ def check_health():
 def serve_recorder():
     """Serve the backend's standalone audio-recorder page for manual testing."""
     return FileResponse("static/recorder.html")
+
 
 if __name__ == "__main__":
     logger.info_log("App running on server")

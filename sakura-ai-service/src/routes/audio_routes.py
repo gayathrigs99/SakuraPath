@@ -1,9 +1,11 @@
-from fastapi import APIRouter, UploadFile, File
+from fastapi import APIRouter, UploadFile, File, Query
+from fastapi.responses import StreamingResponse
 from src.exception.exception import raise_exception
 from fastapi.responses import JSONResponse
 from src.service.audio_service import VoiceRecorder
 from src.logger.logger import SakuraLogger
 from src.constants.constants import SUCCESS, FAILED
+from src.service.tts_service import stream_speech
 
 voice_recorder = VoiceRecorder()
 audio_router = APIRouter(prefix="/audio")
@@ -55,3 +57,12 @@ async def transcribe_audio(
     except Exception as e:
         audio_logger.error_log(f"Audio processing failed {e}")
         raise raise_exception(status_code=500, detail=FAILED)
+
+
+@audio_router.get("/speak")
+def spoken_question(question: str = Query(min_length=1, max_length=300)):
+    return StreamingResponse(
+        stream_speech(question),
+        media_type="audio/mpeg",
+        headers={"Cache-Control": "no-store"},
+    )
