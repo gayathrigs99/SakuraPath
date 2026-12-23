@@ -13,6 +13,7 @@ from src.models.interview_request import InterviewResponses
 from src.models.progress_summary import VoiceExchange, VoiceInterview
 from src.models.sakura_models import SakuraScenarios
 from src.postgres.postgres_manager import PostgresManager
+import traceback
 
 load_dotenv()
 interview_logger = SakuraLogger("interview_service")
@@ -70,6 +71,7 @@ class InterviewService:
             interview_logger.error_log(
                 f"AI request failed ({type(e).__name__}); details omitted to avoid logging sensitive data"
             )
+            traceback.print_exc()
             raise
 
     def _load_scenario(self, scenario_id: str) -> dict:

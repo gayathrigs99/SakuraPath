@@ -1,11 +1,15 @@
-from fastapi import APIRouter, UploadFile, HTTPException
+from fastapi import APIRouter, UploadFile, HTTPException, Depends
 from fastapi.param_functions import Form, File
 from fastapi.responses import JSONResponse
+from fastapi.responses import StreamingResponse
 from src.models.interview_request import InterviewRequest
 from src.logger.logger import SakuraLogger
 from src.service.audio_service import VoiceRecorder
 from src.service.interview_service import InterviewService
 from src.constants.constants import SUCCESS, FAILED
+from src.service.tts_service import stream_speech
+from src.models.sakura_models import SakuraUsers
+from src.routes.auth_routes import get_current_user
 
 interview_api_logger = SakuraLogger("interview-api-router")
 voice_recorder = VoiceRecorder()
@@ -17,28 +21,38 @@ interview_router = APIRouter(prefix="/interview")
 #  POST /interview/start                                              #
 # ------------------------------------------------------------------ #
 @interview_router.post("/start")
-def start_interview(request: InterviewRequest):
-    """
-    Start an AI-led interview.
-
-    **Request JSON:** `scenario_id` and `candidate_id`.
-    **Success response:** interview ID, AI-generated opening question, and turn number.
-    Requires a valid scenario, database connection, and configured LLM credentials.
-    """
+def start_interview(
+    request: InterviewRequest,
+    current_user: SakuraUsers = Depends(get_current_user),
+):
     try:
+        if not request.scenario_id:
+            raise HTTPException(status_code=422, detail="scenario_id is required")
+
         result = interview_service.start_interview(
-            request.scenario_id, request.candidate_id
+            request.scenario_id,
+            str(current_user.user_id),
         )
-        interview_api_logger.info_log(
-            f"Interview session created: {result.interview_id}"
-        )
+
+        interview_api_logger.info_log("Interview session created")
         return JSONResponse(
             status_code=200,
-            content={"status": SUCCESS, **result.model_dump()},
+            content={
+                "status": SUCCESS,
+                "interview_id": result.interview_id,
+                "turn_number": result.turn_number,
+            },
         )
 
+    except HTTPException:
+        raise
+    except ValueError as e:
+        interview_api_logger.error_log(
+            f"Interview start validation failed ({type(e).__name__})"
+        )
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
-        interview_api_logger.error_log(f"Start interview failed : {e}")
+        interview_api_logger.error_log(f"Interview start failed ({type(e).__name__})")
         raise HTTPException(status_code=500, detail=FAILED)
 
 
@@ -99,7 +113,9 @@ async def submit_answer(
                 "status": SUCCESS,
                 "interview_id": interview_id,
                 "transcript": transcript,
-                **result.model_dump(),
+                "feedback": result.feedback,
+                "turn_number": result.turn_number,
+                "is_complete": result.is_complete,
             },
         )
 
@@ -113,17 +129,15 @@ async def submit_answer(
         raise HTTPException(status_code=500, detail=FAILED)
 
 
-# ------------------------------------------------------------------ #
-#  GET /interview/{interview_id}/question                             #
-# ------------------------------------------------------------------ #
-@interview_router.get("/{interview_id}/question")
-def get_current_question(interview_id: str):
-    """Return the active interview's current manager question and turn number."""
+@interview_router.get("/{interview_id}/question/audio")
+def get_current_question_audio(interview_id: str):
+    """Stream the current manager question as audio without exposing its text."""
     try:
-        result = interview_service.get_current_question(interview_id)
-        return JSONResponse(
-            status_code=200,
-            content={"status": SUCCESS, **result.model_dump()},
+        question = interview_service.get_current_question(interview_id)
+        return StreamingResponse(
+            stream_speech(question.question_text),
+            media_type="audio/mpeg",
+            headers={"Cache-Control": "no-store"},
         )
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))

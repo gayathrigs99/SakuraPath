@@ -1,11 +1,9 @@
 from fastapi import FastAPI
-from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from src.routes.audio_routes import audio_router as audio_router
 from src.routes.interview_routes import interview_router
 from src.routes.report_routes import report_router
-from fastapi.staticfiles import StaticFiles
-from pathlib import Path
+from src.routes.auth_routes import auth_router
 import uvicorn
 from src.logger.logger import SakuraLogger
 import os
@@ -29,25 +27,16 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-static_dir = Path("static")
-static_dir.mkdir(exist_ok=True)
-app.mount("/static", StaticFiles(directory="static"), name="static")
-
 app.include_router(audio_router)
 app.include_router(interview_router)
 app.include_router(report_router)
+app.include_router(auth_router)
 
 
 @app.get("/health")
 def check_health():
     """Return a simple liveness response to confirm the API process is running."""
     return {"status": "OK", "detail": "Health check successful"}
-
-
-@app.get("/")
-def serve_recorder():
-    """Serve the backend's standalone audio-recorder page for manual testing."""
-    return FileResponse("static/recorder.html")
 
 
 if __name__ == "__main__":

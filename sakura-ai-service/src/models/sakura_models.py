@@ -20,7 +20,7 @@ class SakuraUsers(shared_base):
 
     user_id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     email = Column(String, nullable=False, unique=True)
-    password_hash = Column(String, nullable=False)
+    password_hash = Column(String(255), nullable=False)
     name = Column(String)
     user_type = Column(Enum(UserType))
     language_level = Column(Enum(LanguageLevel))

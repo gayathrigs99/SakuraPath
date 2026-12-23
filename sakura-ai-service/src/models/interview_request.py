@@ -3,8 +3,7 @@ from typing import Optional
 
 
 class InterviewRequest(BaseModel):
-    scenario_id: Optional[str] = None
-    candidate_id: Optional[str] = None
+    scenario_id: str
     interview_id: Optional[str] = None
 
 

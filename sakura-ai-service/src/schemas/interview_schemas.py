@@ -1,14 +1,13 @@
 from pydantic import BaseModel
 from typing import Optional
 
-
 # ------------------------------------------------------------------ #
 #  Request models                                                      #
 # ------------------------------------------------------------------ #
 
+
 class StartInterviewRequest(BaseModel):
     scenario_id: str
-    candidate_id: str
 
 
 class UpdateInterviewStatusRequest(BaseModel):
@@ -18,6 +17,7 @@ class UpdateInterviewStatusRequest(BaseModel):
 # ------------------------------------------------------------------ #
 #  Response models                                                     #
 # ------------------------------------------------------------------ #
+
 
 class StartInterviewResponse(BaseModel):
     status: str
@@ -30,7 +30,7 @@ class AnswerResponse(BaseModel):
     status: str
     interview_id: str
     transcript: str
-    next_question: Optional[str]   # None when interview is complete
+    next_question: Optional[str]  # None when interview is complete
     turn_number: int
     is_complete: bool
 
