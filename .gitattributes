@@ -1,0 +1,15 @@
+# Normalize text files to LF in the repository; use native line endings locally.
+* text=auto
+
+# Keep binary assets out of text conversion and text diffs.
+*.docx binary
+*.gif binary
+*.ico binary
+*.jpeg binary
+*.jpg binary
+*.pdf binary
+*.png binary
+*.webp binary
+*.woff binary
+*.woff2 binary
+*.zip binary
